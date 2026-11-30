@@ -111,11 +111,13 @@ jobs:
           f=$(find . -path '*/logs/kernel.log' -type f | head -1)
           echo "===== KERNEL.LOG PATH: $f ====="
           if [ -n "$f" ]; then
-            echo "===== TOTAL LINES: $(wc -l < "$f") ====="
-            echo "===== ERRORS ====="
-            grep -niE 'error|fatal|undefined|No such|not found|cannot|failed' "$f" | grep -v -i 'warning' | tail -30 || true
-            echo "===== LAST 40 ====="
-            tail -40 "$f"
+            kdir=$(dirname "$f")/../build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
+            echo "===== KERNEL OUTPUT FILES ====="
+            find UniXNU/out/whyred -path '*ios-obj*' -name 'mach.development*' -exec ls -la {} \; 2>/dev/null || true
+            echo "===== LINK ERROR LINES (error/fatal/undefined only) ====="
+            grep -nE ': error:|: fatal error:|Undefined symbols|ld: symbol|Error [0-9]+|command failed' "$f" | tail -20 || true
+            echo "===== LAST 15 ====="
+            tail -15 "$f"
           fi
       - name: package error
         # Surface the failing line in the run's annotations; the job log itself
