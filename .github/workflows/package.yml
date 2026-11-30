@@ -111,8 +111,13 @@ jobs:
           find . -path "*/logs/*.log" -type f 2>/dev/null || true
           echo "===== KERNEL BOOTSTRAP LOG (tail) ====="
           for f in $(find . -name kernel-bootstrap.log -type f 2>/dev/null); do echo "--- $f"; tail -60 "$f"; done
-          echo "===== KERNEL LOG (tail) ====="
-          for f in $(find . -name kernel.log -type f 2>/dev/null); do echo "--- $f"; tail -150 "$f"; done
+          echo "===== KERNEL LOG (errors across WHOLE file) ====="
+          for f in $(find . -name kernel.log -type f 2>/dev/null); do
+            echo "--- $f ($(wc -l < "$f") lines)"
+            grep -niE "error|fail|undefined|not found|test -f|line [0-9]+:" "$f" | tail -40 || true
+            echo "--- last 25 lines ---"
+            tail -25 "$f"
+          done
         if: failure()
         continue-on-error: true
       - name: package error
