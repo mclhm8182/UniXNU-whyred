@@ -84,7 +84,7 @@ size_mib = 24
 loader = "firmware"
 title = "UniXNU"
 dram_size = "0x80000000"
-panic_screen = true
+panic_screen = false
 # Diagnostic: after the MMU is on, wait this many seconds then PSCI reset.
 # A reboot only after this delay proves the CPU reached XNU kernel entry
 # (UEFI/SEC/BootShim all worked); an instant return to fastboot means the
