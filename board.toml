@@ -47,6 +47,12 @@ archives = [
 # tags offset 0x1e00000 makes ABL take the wrong path and return to fastboot.
 # The stock/Silicium geometry uses tags at 0x100; keep every other default.
 [bootimg.image]
+# whyred ABL loads the kernel image at 0x80080000 (NOTES.md, measured on
+# real hardware), i.e. base 0x80000000 + kernel_offset 0x8000. The default
+# base=0 puts the shim at 0x8000 where ABL never executes it. kenzo (same
+# generation Qualcomm eMMC) uses the same base.
+base = 0x80000000
+kernel_offset = 0x80000
 tags_offset = 0x100
 
 [device_tree]
