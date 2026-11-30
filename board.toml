@@ -68,7 +68,7 @@ ENABLE_SECUREBOOT = "0"
 
 [payload]
 volume = "WHYREDESP"
-size_mib = 192
+size_mib = 24
 loader = "firmware"
 title = "UniXNU"
 dram_size = "0x80000000"

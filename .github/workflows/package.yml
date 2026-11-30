@@ -102,7 +102,7 @@ jobs:
           CCACHE: ${{ github.workspace }}/device/scripts/compile-records.py
         run: |
           set -o pipefail
-          scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred --skip-prelink 2>&1 | tee package.log
+          scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred --skip-prelink --target RELEASE 2>&1 | tee package.log
       - name: package error
         # DIAGNOSTIC: dump the real kernel build log (errors + tail) to stdout.
         if: failure()
