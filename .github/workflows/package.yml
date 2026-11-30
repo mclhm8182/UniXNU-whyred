@@ -104,6 +104,16 @@ jobs:
           set -o pipefail
           scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred 2>&1 | tee package.log
       - name: package error
+        # DIAGNOSTIC: print the kernel build logs so failures are visible without
+        # downloading the artifact (the sandbox blocks artifact downloads).
+        run: |
+          echo "===== KERNEL BOOTSTRAP LOG (tail) ====="
+          tail -80 device/../UniXNU/out/whyred/*/*/whyred/logs/kernel-bootstrap.log 2>/dev/null || true
+          echo "===== KERNEL LOG (tail) ====="
+          tail -120 device/../UniXNU/out/whyred/*/*/whyred/logs/kernel.log 2>/dev/null || true
+        if: failure()
+        continue-on-error: true
+      - name: package error
         # Surface the failing line in the run's annotations; the job log itself
         # needs repository admin rights, the annotation does not. The kernel
         # build writes its diagnostics to kernel-bootstrap.log, so prefer the
