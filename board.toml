@@ -47,6 +47,10 @@ archives = [
 # tags offset 0x1e00000 makes ABL take the wrong path and return to fastboot.
 # The stock/Silicium geometry uses tags at 0x100; keep every other default.
 [bootimg.image]
+# header v1 never leaves the Qualcomm ABL (nuwa record: "header v1 never left
+# the bootloader, header v4 reached DXE"). The SDM636 stock boot.img is v0, and
+# every successful bring-up image (enchilada, clover) is header_version 0.
+header_version = 0
 # whyred ABL loads the kernel image at 0x80080000 (NOTES.md, measured on
 # real hardware), i.e. base 0x80000000 + kernel_offset 0x8000. The default
 # base=0 puts the shim at 0x8000 where ABL never executes it. kenzo (same
