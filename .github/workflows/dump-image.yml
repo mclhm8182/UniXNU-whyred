@@ -7,12 +7,12 @@ on:
         required: true
         default: 'mu-whyred-46371880422'
 permissions:
-  contents: read
+  contents: write
 jobs:
   dump:
     runs-on: ubuntu-latest
     steps:
-      - name: download and split image
+      - name: download image and push chunks to repo
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -20,14 +20,24 @@ jobs:
           set -e
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.img' -D /tmp/img
           f=$(find /tmp/img -name '*.img' | head -1)
-          echo "IMAGE_SIZE=$(stat -c %s "$f")"
-          echo "IMAGE_SHA=$(sha256sum "$f" | cut -d' ' -f1)"
-          mkdir -p /tmp/chunks
+          SIZE=$(stat -c %s "$f")
+          SHA=$(sha256sum "$f" | cut -d' ' -f1)
+          echo "IMAGE_SIZE=$SIZE IMAGE_SHA=$SHA"
+          rm -rf /tmp/chunks && mkdir -p /tmp/chunks
           split -b 900000 -d -a 3 "$f" /tmp/chunks/chunk-
-          ls -la /tmp/chunks/ | head -5
-      - name: upload chunks
-        uses: actions/upload-artifact@v4
-        with:
-          name: img-chunks
-          path: /tmp/chunks/chunk-*
-          retention-days: 1
+          # git tree with all chunks + manifest in one commit on branch image-dump
+          git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/repo
+          cd /tmp/repo
+          git checkout -B image-dump
+          mkdir -p image-chunks
+          rm -f image-chunks/*
+          i=0
+          for c in /tmp/chunks/chunk-*; do
+            printf '%s' "$(base64 -w0 "$c")" > "image-chunks/$(basename $c).b64"
+            i=$((i+1))
+          done
+          printf 'size=%s\nsha256=%s\nchunks=%s\n' "$SIZE" "$SHA" "$i" > image-chunks/MANIFEST.txt
+          git add -A image-chunks
+          git -c user.email=ci@local -c user.name=ci commit -m "dump image chunks $TAG" | head -2
+          git push -f origin image-dump | tail -2
+          echo "DONE chunks=$i"
