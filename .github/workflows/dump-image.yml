@@ -1,0 +1,27 @@
+name: dump-image
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to dump'
+        required: true
+        default: 'mu-whyred-46367746210'
+permissions:
+  contents: read
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: download and base64 dump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.img' -D /tmp/img
+          f=$(find /tmp/img -name '*.img' | head -1)
+          echo "IMAGE_SIZE=$(stat -c %s "$f")"
+          echo "IMAGE_SHA=$(sha256sum "$f" | cut -d' ' -f1)"
+          echo "===== BASE64 BEGIN ====="
+          base64 -w 100 "$f"
+          echo "===== BASE64 END ====="
