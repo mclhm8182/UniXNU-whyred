@@ -107,10 +107,12 @@ jobs:
         # DIAGNOSTIC: print the kernel build logs so failures are visible without
         # downloading the artifact (the sandbox blocks artifact downloads).
         run: |
+          echo "===== FIND KERNEL LOGS ====="
+          find . -path "*/logs/*.log" -type f 2>/dev/null || true
           echo "===== KERNEL BOOTSTRAP LOG (tail) ====="
-          tail -80 device/../UniXNU/out/whyred/*/*/whyred/logs/kernel-bootstrap.log 2>/dev/null || true
+          for f in $(find . -name kernel-bootstrap.log -type f 2>/dev/null); do echo "--- $f"; tail -60 "$f"; done
           echo "===== KERNEL LOG (tail) ====="
-          tail -120 device/../UniXNU/out/whyred/*/*/whyred/logs/kernel.log 2>/dev/null || true
+          for f in $(find . -name kernel.log -type f 2>/dev/null); do echo "--- $f"; tail -150 "$f"; done
         if: failure()
         continue-on-error: true
       - name: package error
