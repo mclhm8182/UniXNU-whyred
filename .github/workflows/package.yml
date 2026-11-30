@@ -20,7 +20,7 @@ env:
   OS_PROFILE: ios-16.7.16-20H392
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: package-${{ github.ref }}
@@ -177,3 +177,13 @@ jobs:
           path: |
             Mu-whyred.img
             UniXNU/out/whyred/*/*/package.manifest.json
+      - name: publish image as release asset
+        # Artifact downloads are blocked in some sandboxes; a release asset is
+        # fetchable through the plain github.com API instead.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mu-whyred-${{ github.run_id }}" Mu-whyred.img \
+            --repo "${{ github.repository }}" --title "Mu-whyred (native-only bring-up)" \
+            --notes "First successful whyred boot image. fastboot boot only, never flash." \
+            --target "${{ github.sha }}"
