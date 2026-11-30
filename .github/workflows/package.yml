@@ -104,22 +104,19 @@ jobs:
           set -o pipefail
           scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred 2>&1 | tee package.log
       - name: package error
-        # DIAGNOSTIC: print the kernel build logs so failures are visible without
-        # downloading the artifact (the sandbox blocks artifact downloads).
-        run: |
-          echo "===== FIND KERNEL LOGS ====="
-          find . -path "*/logs/*.log" -type f 2>/dev/null || true
-          echo "===== KERNEL BOOTSTRAP LOG (tail) ====="
-          for f in $(find . -name kernel-bootstrap.log -type f 2>/dev/null); do echo "--- $f"; tail -60 "$f"; done
-          echo "===== KERNEL LOG (errors across WHOLE file) ====="
-          for f in $(find . -name kernel.log -type f 2>/dev/null); do
-            echo "--- $f ($(wc -l < "$f") lines)"
-            grep -niE "error|fail|undefined|not found|test -f|line [0-9]+:" "$f" | tail -40 || true
-            echo "--- last 25 lines ---"
-            tail -25 "$f"
-          done
+        # DIAGNOSTIC: dump the real kernel build log (errors + tail) to stdout.
         if: failure()
         continue-on-error: true
+        run: |
+          f=$(find . -path '*/logs/kernel.log' -type f | head -1)
+          echo "===== KERNEL.LOG PATH: $f ====="
+          if [ -n "$f" ]; then
+            echo "===== TOTAL LINES: $(wc -l < "$f") ====="
+            echo "===== ERRORS ====="
+            grep -niE 'error|fatal|undefined|No such|not found|cannot|failed' "$f" | grep -v -i 'warning' | tail -30 || true
+            echo "===== LAST 40 ====="
+            tail -40 "$f"
+          fi
       - name: package error
         # Surface the failing line in the run's annotations; the job log itself
         # needs repository admin rights, the annotation does not. The kernel
