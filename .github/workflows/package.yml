@@ -63,6 +63,26 @@ jobs:
         run: |
           mkdir -p UniXNU/profiles/os
           cp -a device/profiles/os/. UniXNU/profiles/os/
+      - name: firmware RELEASE DebugLib fix
+        # Sec.c calls BaseDebugLibSerialPortConstructor() explicitly; RELEASE
+        # targets otherwise resolve DebugLib to a variant without it. Pin the
+        # serial DebugLib so RELEASE builds and keeps early serial output.
+        run: |
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          p = Path('uefi-whyred/Platforms/Xiaomi/whyredPkg/whyred.dsc')
+          s = p.read_text()
+          if 'BaseDebugLibSerialPort' not in s:
+              marker = '[LibraryClasses]\n'
+              add = ('[LibraryClasses]\n'
+                     '  DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf\n')
+              assert marker in s
+              s = s.replace(marker, add, 1)
+              p.write_text(s)
+              print('added serial DebugLib for RELEASE')
+          else:
+              print('serial DebugLib already present')
+          PYFIX
       - name: tools
         run: |
           brew install dtc llvm lld cmake mtools unifdef tcsh blacktop/tap/ipsw
