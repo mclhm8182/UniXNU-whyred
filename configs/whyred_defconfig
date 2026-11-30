@@ -20,7 +20,10 @@ CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_NATIVE_AES=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y
 CONFIG_XNU_TRUST_CACHE_RUNTIME=y
-CONFIG_XNU_SOURCE_MOCKFS=y
+# Disabled for the first console-only boot: no eMMC block driver is in the
+# kernel yet, so the offline mockfs root has no backing device and only adds
+# unresolved symbols at link time. Re-enable with the first storage bring-up.
+CONFIG_XNU_SOURCE_MOCKFS=n
 CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
 CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
 
