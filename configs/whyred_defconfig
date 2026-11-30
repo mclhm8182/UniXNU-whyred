@@ -13,6 +13,9 @@ CONFIG_XNU_NATIVE_PAN=n
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
+# The kernel link needs the archives listed in [kernel] archives of board.toml;
+# the driver runs those builders only when this is on.
+CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_SOURCE_PTHREAD=y
 CONFIG_XNU_NATIVE_AES=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y

@@ -29,6 +29,18 @@ lba_bytes = 4096
 defconfig = "whyred_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sdm660.config", "os:configs/ios.config"]
 patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# Archive builders whose outputs the kernel link force-loads. The first link of a
+# new tree (bootstrap pass) leaves the compile records these replay; the final
+# link then needs the archives. Without this list the bootstrap pass fails at
+# the link with undefined mockfs symbols and the build stops.
+archives = [
+  "build-arm-driver.py ArmDTPlatform",
+  "build-arm-driver.py ArmCpu",
+  "build-arm-driver.py NativeAES",
+  "build-native-aes-bindings.py",
+  "build-mockfs-fixture.py",
+  "build-libpthread-kernel.py",
+]
 
 [device_tree]
 source = "device:dts/whyred.dts"
