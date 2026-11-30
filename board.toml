@@ -43,6 +43,12 @@ archives = [
   "build-libpthread-kernel.py",
 ]
 
+# Qualcomm ABL (see enchilada/apollo bring-up): the UniXNU bootimg default
+# tags offset 0x1e00000 makes ABL take the wrong path and return to fastboot.
+# The stock/Silicium geometry uses tags at 0x100; keep every other default.
+[bootimg.image]
+tags_offset = 0x100
+
 [device_tree]
 source = "device:dts/whyred.dts"
 include_dirs = ["soc:dts"]
