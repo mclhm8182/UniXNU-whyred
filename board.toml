@@ -34,6 +34,8 @@ patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches
 # link then needs the archives. Without this list the bootstrap pass fails at
 # the link with undefined mockfs symbols and the build stops.
 archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
   "build-arm-driver.py ArmDTPlatform",
   "build-arm-driver.py ArmCpu",
   "build-arm-driver.py NativeAES",
