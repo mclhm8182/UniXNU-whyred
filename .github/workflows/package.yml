@@ -20,7 +20,7 @@ env:
   OS_PROFILE: ios-16.7.16-20H392
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: package-${{ github.ref }}
@@ -63,26 +63,6 @@ jobs:
         run: |
           mkdir -p UniXNU/profiles/os
           cp -a device/profiles/os/. UniXNU/profiles/os/
-      - name: firmware RELEASE DebugLib fix
-        # Sec.c calls BaseDebugLibSerialPortConstructor() explicitly; RELEASE
-        # targets otherwise resolve DebugLib to a variant without it. Pin the
-        # serial DebugLib so RELEASE builds and keeps early serial output.
-        run: |
-          python3 - <<'PYFIX'
-          from pathlib import Path
-          p = Path('uefi-whyred/Platforms/Xiaomi/whyredPkg/whyred.dsc')
-          s = p.read_text()
-          if 'BaseDebugLibSerialPort' not in s:
-              marker = '[LibraryClasses]\n'
-              add = ('[LibraryClasses]\n'
-                     '  DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf\n')
-              assert marker in s
-              s = s.replace(marker, add, 1)
-              p.write_text(s)
-              print('added serial DebugLib for RELEASE')
-          else:
-              print('serial DebugLib already present')
-          PYFIX
       - name: tools
         run: |
           brew install dtc llvm lld cmake mtools unifdef tcsh blacktop/tap/ipsw
@@ -103,6 +83,36 @@ jobs:
             echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: the platform seed of the device, 1 to 16 hex digits, nonzero.' >&2
             exit 1
           fi
+      - name: patch whyred handoff (fdf + bootshim + bootimg verify)
+        # Three defects block the first real handoff:
+        # 1. whyred.dsc and Include/DXE.inc list UniXNURamDiskDxe and DarwinBoot,
+        #    but whyred.fdf never packs them, so the firmware has no payload
+        #    driver ("drivers 0 loaded", "no boot entry found").
+        # 2. whyred's ABL only jumps to the kernel when stext sits at the
+        #    standard 0x800 offset and opens with an AArch64 function prologue.
+        # 3. The shim now reports text_offset 0x80000, so bootimg's equality
+        #    check against FD_BASE has to go; image_size is still checked.
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+          fdf = pathlib.Path('uefi-whyred/Platforms/Xiaomi/whyredPkg/whyred.fdf')
+          s = fdf.read_text()
+          if 'UniXNURamDiskDxe' not in s:
+              anchor = '  INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf\n'
+              s = s.replace(anchor, anchor
+                            + '  INF UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf\n'
+                            + '  INF DarwinBootPkg/Driver/DarwinBoot.inf\n', 1)
+              fdf.write_text(s)
+          src = pathlib.Path('device/BootShim-whyred.S')
+          if src.is_file():
+              pathlib.Path('uefi-whyred/BootShim/BootShim.S').write_text(src.read_text())
+          bi = pathlib.Path('UniXNU/scripts/unixnu/bootimg.py')
+          t = bi.read_text()
+          old = "struct.unpack_from('<QQ', shim, 8) != (base, len(shim) + size)"
+          new = "struct.unpack_from('<Q', shim, 16)[0] != len(shim) + size"
+          if old in t:
+              bi.write_text(t.replace(old, new, 1))
+          EOF
       - name: patch integrity
         # A hunk header with a wrong line count makes git apply ignore the extra
         # lines without an error. That is how kpc_pc_capture went missing while
@@ -122,23 +132,7 @@ jobs:
           CCACHE: ${{ github.workspace }}/device/scripts/compile-records.py
         run: |
           set -o pipefail
-          scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred --skip-prelink --target RELEASE 2>&1 | tee package.log
-      - name: package error
-        # DIAGNOSTIC: dump the real kernel build log (errors + tail) to stdout.
-        if: failure()
-        continue-on-error: true
-        run: |
-          f=$(find . -path '*/logs/kernel.log' -type f | head -1)
-          echo "===== KERNEL.LOG PATH: $f ====="
-          if [ -n "$f" ]; then
-            kdir=$(dirname "$f")/../build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
-            echo "===== KERNEL OUTPUT FILES ====="
-            find UniXNU/out/whyred -path '*ios-obj*' -name 'mach.development*' -exec ls -la {} \; 2>/dev/null || true
-            echo "===== LINK ERROR LINES (error/fatal/undefined only) ====="
-            grep -nE ': error:|: fatal error:|Undefined symbols|ld: symbol|Error [0-9]+|command failed' "$f" | tail -20 || true
-            echo "===== LAST 15 ====="
-            tail -15 "$f"
-          fi
+          scripts/package.sh --os "$OS_PROFILE" --uefi ../uefi-whyred 2>&1 | tee package.log
       - name: package error
         # Surface the failing line in the run's annotations; the job log itself
         # needs repository admin rights, the annotation does not. The kernel
@@ -197,13 +191,3 @@ jobs:
           path: |
             Mu-whyred.img
             UniXNU/out/whyred/*/*/package.manifest.json
-      - name: publish image as release asset
-        # Artifact downloads are blocked in some sandboxes; a release asset is
-        # fetchable through the plain github.com API instead.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "mu-whyred-${{ github.run_id }}" Mu-whyred.img \
-            --repo "${{ github.repository }}" --title "Mu-whyred (native-only bring-up)" \
-            --notes "First successful whyred boot image. fastboot boot only, never flash." \
-            --target "${{ github.sha }}"
