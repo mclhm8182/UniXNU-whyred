@@ -88,7 +88,14 @@ size_mib = 24
 loader = "firmware"
 title = "UniXNU"
 dram_size = "0x80000000"
-panic_screen = false
+#
+# Early-boot verdict: the kernel paints the stage bars and then, if it survives
+# the arm64 MMU enable, waits 20 s and resets itself. A reboot about 20 s after
+# the handoff therefore means the CPU got through the SCTLR_EL1 write; an
+# immediate reset means it faulted there. The panic screen draws when the kernel
+# reaches its own video console.
+panic_screen = true
+entry_probe_reset_delay = 20
 kernel_args = ["-v", "serial=3", "debug=0x14e"]
 
 [payload.adt]
