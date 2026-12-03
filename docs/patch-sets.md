@@ -104,6 +104,19 @@
 注意：sweep-std.py 的 COMMON 里还有 ret→b (`--patch 0x7962438:0x14007766` / `--patch 0x796256C:0x14007719`)，
 **需要在 EXTRA_PATCHES 中覆盖为 ret**，否则 `_machine_startup` 不可达。
 
+### 5. cpu_data 单 CPU 旁路（2026-12-03 13:34 修复验证）
+
+```bash
+--patch 0xFFFFFFF00798AC20:0xD503201F    # NOP b.ne → 强制走 cpu_count==1 旁路
+```
+
+**问题**：`cpu_data_startup_init`（initialize_upto(5) 唯一卡点）里
+`cpu_count = [0x71753C4]`（拓扑结构 +0x4）异常（疑 0）→ `size = x22 × (count-1)` 溢出成天文数字
+→ `bzero(stolen_ptr, 巨大size)` 永远走不完（WDT 73-74s）。`_pmap_steal_memory` 本身正常返回。
+**修法**：NOP 0x798AC20 的 `b.ne`，强制走 cpu_count==1 分支（跳过 steal+bzero，存 -0x400000001 哨兵）。
+单 CPU 旁路足够推进 bring-up；根治方案是补全 ml_parse_cpu_topology 填好 0x71753C4。
+**验证**：全量 4 个 level-5 条目下 initialize_upto(5) 正常返回（探针 33.91s）。
+
 ## 关键地址
 
 | 符号 | 地址 | 说明 |
@@ -157,6 +170,13 @@
 - 探针 0x72A897C（`_kernel_bootstrap` 入口）命中 +34.92s —— **`_machine_conf` 完整走完**
 
 **新卡点：`_vm_page_bootstrap` (0x797FA70) 前半段或 `_kernel_startup_initialize_upto(5)`。**（13:00-13:16 二分）
+
+**→ 13:44 更新：以上卡点全部攻破！** cpu_data 单 CPU 旁路（补丁 #5）后连锁全通：
+initialize_upto(5) ✅ → vm_page_bootstrap 整段 ✅ → vm_mem_bootstrap 全链（含 init_upto 6/7）✅
+→ init_upto(12) ✅ → sched_init/task_init/thread_init ✅ → kernel_bootstrap 尾段全通到
+`load_context` ✅ → **首线程 `_kernel_bootstrap_thread` (0x79625B0) 已实际执行**（34.54s）。
+当前在 `_kernel_bootstrap_thread` 体内推进（idle_thread_create → sched_startup → device_service_create → …），
+目标 BSD init / rootfs 挂载（payload 卷暂无 rootfs，需补）。
 
 已排除（同一 ret 配置、kernel-fix1 基底）：
 - `_machine_conf` 全函数 ✅（含 `_ml_get_topology_info` = 3 指令静态指针函数）
