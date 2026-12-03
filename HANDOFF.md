@@ -26,7 +26,7 @@ machine_conf → kernel_bootstrap 全通 → load_context → 首线程 _kernel_
 → 唤醒链全通（clear_wait/thread_go/thread_unblock）→ thread_setrun 入队循环（当前刀口）
 ```
 **病根链**：DT /cpus 解析坏 → `[0x71753C4] cpu_count=0` → cpu_data 尺寸溢出 + 调度器 pset 选择异常。
-**当前配置**：`/tmp/kernel-fix1.macho`（SHA `351197bb…`）+ 补丁 #5（`0x798AC20`→NOP 单 CPU 旁路）+
+**当前配置**：`release-artifacts/kernel-fix1-20261203/kernel-fix1.macho`（SHA `351197bb…`，权威副本）+ 补丁 #5（`0x798AC20`→NOP 单 CPU 旁路）+
 通用补丁集（见 probe-round.py 的默认参数）。
 
 **当前刀口**：`thread_setrun` 的入队循环（0x7299024 起 4 迭代：blr x24 → choose_starting_pset →
@@ -35,10 +35,10 @@ lck_ticket_lock → blr x22）。已通：入口检查/调度钩子/sfi/choose_s
 
 **待判定（第 47 轮，已排未跑成）**：
 ```bash
-cd ~/WorkBuddy/2026-11-14-16-47-55 && python3 probe-round.py --src /tmp/kernel-fix1.macho --tag enq_after_call \
+cd ~/WorkBuddy/2026-11-14-16-47-55 && python3 probe-round.py --src release-artifacts/kernel-fix1-20261203/kernel-fix1.macho --tag enq_after_call \
   --at 0xFFFFFFF007299064:12 \
   --patch 0xFFFFFFF00798AC20:0xD503201F \
-  --shim /tmp/shim-wdt.bin --base /tmp/pub-noserial.img \
+  --shim release-artifacts/kernel-fix1-20261203/shim-wdt.bin --base firmware-image/pub-noserial.img \
   --nop 0xFFFFFFF00798B4E0:0xFFFFFFF00798B4E4 \
   --patch 0xFFFFFFF0073DCFF0:0x52800000 --patch 0xFFFFFFF0073DCFF4:0xD65F03C0 \
   --patch 0xFFFFFFF0073CC418:0xD65F03C0 \
@@ -72,6 +72,8 @@ cd ~/WorkBuddy/2026-11-14-16-47-55 && python3 probe-round.py --src /tmp/kernel-f
 - **GitHub Releases**（mclhm8182/UniXNU-whyred）：
   `auto-boot-20261203`（当前稳定版 img+源码）、`keys-v8-20261203`（SPMI 写通道源码快照）、
   `milestone-thread-20261203`（首线程里程碑+kernel-fix1）、`workspace-20261203`（文档+历史 img）
+- **基础资源**：`firmware-image/`（pub-noserial.img 引导底座、pub_rd_noserial.img payload 底座、unixnu.toml、BootShim4-成功版.S、evolutionx-boot.img 救砖）
+- **节点 img**（release-artifacts/）：auto-boot（最新稳定）、milestone-thread（内核首线程）、menu-logo（Logo）、keys-v8（按键）、keys-v3（回滚安全网）、stage2（历史）
 - **手机**：whyred `868790bd`，锁屏 PIN `1994`（adb 解锁序列见 MEMORY.md）；项目备份曾放
   `/sdcard/Download/UniXNU-whyred/`（12-03 15:00 发现已消失，GitHub 是可靠备份）
 - **unixnu.toml**（payload 内 `EFI/UniXNU/unixnu.toml`，359B）：`timeout = 10` 控制菜单倒计时
@@ -100,3 +102,8 @@ cd ~/WorkBuddy/2026-11-14-16-47-55 && python3 probe-round.py --src /tmp/kernel-f
 2. 按判定结果二分入队函数 → 走通调度交接（预计 2-5 轮）
 3. 补 rootfs 进 payload 卷 → 追 launchd
 4. 有余力再：cpu_count=8 根治、vol_up 重启、内核调试色带清理（蓝/品红条在 __start，无害）
+
+## 八、存储整理记录（17:20）
+/tmp 项目临时文件已清理（13GB→627MB）；资源全部归位到工作目录（firmware-image/ 与
+release-artifacts/）。注意：probe-round.py 产物仍写 /private/tmp/<tag>.img（用完可删）；
+将来打包/探针一律引用工作目录路径（见第三节命令，已更新）。
