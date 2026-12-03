@@ -242,3 +242,19 @@ thread_go ✅ → thread_unblock 全过 ✅（尾部 0x7298D14 有个原始内�
 **FD 四项验证**：logo 位图 ✅ / 菜单字符串 ✅ / KeypadDxe ✅ / KeypadDeviceDxe ✅。
 **测试镜像**：`release-artifacts/whyred-logo-keys-20261203.img`（SHA aee88bee…）= 新 FD + 首线程内核。
 按键映射：音量上=↑ 音量下=↓ 电源=Enter(确认)；有输入设备时倒计时停用（等按键）。
+
+## 2026-12-03 16:06 · 按键 vol_up 攻坚记录 + 一次翻车教训
+
+**战果**：音量下/电源已修好（SPMI PON + 四重防幽灵：干净边沿/熔断器/极性自锁/取消连发），
+真机验证可用；菜单一闪而过 = unixnu.toml `timeout = 0`，改 10-15 秒即好（纯配置）。
+
+**vol_up 悬案**（截至 16:06 未决）：原厂 dtsi 权威定义 `gpios = <&pm660l_gpios 7 0x1>`（PM660L 的
+PMIC GPIO7，不是 TLMM GPIO7——早期代码注释注错了，这是历史"音量上失灵+误报"的总根源）。
+已试且无效：PMIC GPIO7 状态读（0xC608 bit0）、PON RT_STS bit2-7、TLMM GPIO7、极性自适应、
+引脚复用修复。剩余理论：boot 留下的 APID 映射表无 0xC6 条目（读无门）/ PMIC GPIO 输入缓冲未使能
+（需写 EN_CTL 类寄存器，dtsi: input-enable, bias-pull-up）。
+
+**⚠️ 翻车教训（实验纪律）**：v7 尝试盲写 SPMI 仲裁器 APID 映射表（只填空闲槽）以登记 0xC6，
+结果 FD 早期启动直接失败（菜单不出现、落回安卓）。原因疑为映射字格式猜错/触发仲裁器异常。
+**新规：任何含寄存器写入的实验，先在离线模型/静态推演里验证格式，不得直接上真机。**
+回滚：keys-v3（菜单+两键版）已恢复；映射盲写代码已注释撤除。
