@@ -221,3 +221,24 @@ thread_go ✅ → thread_unblock 全过 ✅（尾部 0x7298D14 有个原始内�
 修复菜单后 logo 表现需重新核实（RELEASE_NOTES4 声称有 logo，以真机为准）。下一步：恢复 logo + 适配按键，
 **严禁破坏现有菜单**（先备份 FD 再动）。logo 代码在 BootGraphicsLib / AppleLogo.h；
 按键参考 Platforms/Samsung/*/KeypadDeviceLib 模式做 whyred 版。
+
+## 2026-12-03 15:05 · logo 恢复 + 按键适配（用户校正后的专项修复）
+
+**根因（用户指正后核实）**：
+1. Apple Logo 消失 = `UniXNU/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c:1174`
+   `// DrawAppleLogo ();  // 临时禁用测卷检测` —— 修卷检测时临时注释，忘了恢复（位图/绘制函数一直都在）。
+2. 按键无响应 = `whyred.dsc` 里 KeypadDxe/KeypadDeviceDxe 被"暂停用(误报按键打断倒计时,待修)"注释掉；
+   误报根源 = GPIO7 无上拉（浮空）+ 无去抖；且电源/音量下走 SPMI PON 从未实现（代码里硬编码 FALSE）。
+
+**修复**（全部不碰菜单逻辑，菜单字符串/结构零改动）：
+- DarwinBoot.c 恢复 `DrawAppleLogo()` 调用（一行）。
+- KeypadDeviceLib.c 重写：40ms 时间去抖（消误报）+ GPIO7 读-改-写设输入上拉 +
+  SPMI PON 有界只读（事务序列照抄 WhyredPower/native/PowerArb.h，sheng 真机验证过的
+  "命令字→有界轮询 STATUS→读 RDATA0"；PPID=(sid<<8)|0x08，PM660 PON_RT_STS=0x810，
+  bit0=电源 bit1=音量下，低有效；解析失败/读失败一律视为未按下，绝不写 PMIC）。
+- whyred.dsc 启用 KeypadDxe + KeypadDeviceDxe；whyred.fdf 把两驱动加进 FDF 打包清单
+  （教训：dsc [Components] 只编译，FDF 才决定进不进 FD——15:02 构建 FV 增大 20KB 证实打入）。
+
+**FD 四项验证**：logo 位图 ✅ / 菜单字符串 ✅ / KeypadDxe ✅ / KeypadDeviceDxe ✅。
+**测试镜像**：`release-artifacts/whyred-logo-keys-20261203.img`（SHA aee88bee…）= 新 FD + 首线程内核。
+按键映射：音量上=↑ 音量下=↓ 电源=Enter(确认)；有输入设备时倒计时停用（等按键）。
