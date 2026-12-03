@@ -1,0 +1,156 @@
+# 关键补丁集与地址备忘
+
+> 2026-12-03 记录。这些补丁集是在真机上逐步调通的，**务必完整保留**。
+
+## 测试基底文件
+
+| 文件 | 说明 |
+|------|------|
+| `/tmp/kernel-fix1.macho` | 已修补的内核 Mach-O |
+| `/tmp/shim-wdt.bin` | WDT shim（自动复位） |
+| `/tmp/pub-noserial.img` | 基础镜像（无 serial） |
+| `probe-round.py` | 单次真机探针工具 |
+| `sweep-std.py` | 批量扫描工具（COMMON 补丁集内置） |
+
+## 核心补丁集
+
+### 1. gVirtBase 提前设置洞穴（最关键修复）
+
+**问题**：`_pmap_virtual_region` 在 `_pmap_startup` 中读 `gVirtBase`(0x7164110) 作 VA 基址，
+但 `_arm_vm_init`（唯一写 gVirtBase 的函数）在 `_pmap_startup` 之后才运行。
+`_const_boot_args` 被 NOP 掉的 memcpy 填充，导致 gVirtBase 永远是 0，pmap_enter 返回 1。
+
+**修复**：恢复 memcpy + 洞穴在 memcpy 返回后立即设置全局变量。
+
+```bash
+# memcpy 恢复（原被 NOP）+ 洞穴跳转
+--patch 0xFFFFFFF00798B428:0x94017BC2    # bl memcpy
+--patch 0xFFFFFFF00798B42C:0x17E92391    # b → cave @ 0x73D4270
+
+# 洞穴 @ 0x73D4270：x20 = _const_boot_args (0x7163850)
+# 读 _const_boot_args->VirtualBase/PhysicalBase，写入 gVirtBase/gPhysBase/PAGE_SHIFT_CONST
+# 然后恢复原 adrp x8, 0x7163000，返回 0x798B430
+--patch 0xFFFFFFF0073D4270:0xf9400689    # ldr x9, [x20, #0x8]    ; VirtualBase
+--patch 0xFFFFFFF0073D4274:0xd288220a    # movz x10, #0x4110
+--patch 0xFFFFFFF0073D4278:0xf2a0e2ca    # movk x10, #0x0716, lsl 16
+--patch 0xFFFFFFF0073D427C:0xf2dffe0a    # movk x10, #0xFFF0, lsl 32
+--patch 0xFFFFFFF0073D4280:0xf2ffffea    # movk x10, #0xFFFF, lsl 48  ; x10 = &gVirtBase
+--patch 0xFFFFFFF0073D4284:0xf9000149    # str x9, [x10]
+--patch 0xFFFFFFF0073D4288:0xf9400a89    # ldr x9, [x20, #0x10]   ; PhysicalBase
+--patch 0xFFFFFFF0073D428C:0xd288200a    # movz x10, #0x4100
+--patch 0xFFFFFFF0073D4290:0xf2a0e2ca    # movk x10, #0x0716, lsl 16
+--patch 0xFFFFFFF0073D4294:0xf2dffe0a    # movk x10, #0xFFF0, lsl 32
+--patch 0xFFFFFFF0073D4298:0xf2ffffea    # movk x10, #0xFFFF, lsl 48  ; x10 = &gPhysBase
+--patch 0xFFFFFFF0073D429C:0xf9000149    # str x9, [x10]
+--patch 0xFFFFFFF0073D42A0:0xd288230a    # movz x10, #0x4118
+--patch 0xFFFFFFF0073D42A4:0xf2a0e2ca    # movk x10, #0x0716, lsl 16
+--patch 0xFFFFFFF0073D42A8:0xf2dffe0a    # movk x10, #0xFFF0, lsl 32
+--patch 0xFFFFFFF0073D42AC:0xf2ffffea    # movk x10, #0xFFFF, lsl 48  ; x10 = &PAGE_SHIFT
+--patch 0xFFFFFFF0073D42B0:0xd2800189    # mov x9, #12 (4K)
+--patch 0xFFFFFFF0073D42B4:0xb9000149    # str w9, [x10]
+--patch 0xFFFFFFF0073D42B8:0xd2860008    # movz x8, #0x3000
+--patch 0xFFFFFFF0073D42BC:0xf2a0e2c8    # movk x8, #0x0716, lsl 16
+--patch 0xFFFFFFF0073D42C0:0xf2dffe08    # movk x8, #0xFFF0, lsl 32
+--patch 0xFFFFFFF0073D42C4:0xf2ffffe8    # movk x8, #0xFFFF, lsl 48  ; x8 = 0x7163000
+--patch 0xFFFFFFF0073D42C8:0x1416dc5a    # b 0x798B430
+```
+
+### 2. ret→b 覆盖为 ret
+
+**问题**：`_kernel_startup_initialize_upto` 有两个调用场景，ret→b 只修了一个破坏另一个。
+- `_kernel_startup_bootstrap` 尾调用 → 应返回 0x798B57C (arm_init)
+- `_vm_page_bootstrap` 的 `bl` → 应返回 0x79801D0
+
+```bash
+--patch 0xFFFFFFF007962438:0xD65F03C0    # ret1 → ret (原 b 0x79801D0)
+--patch 0xFFFFFFF00796256C:0xD65F03C0    # ret2 → ret (原 b 0x79801D0)
+```
+
+### 3. native-4k-bootstrap-capacity (_initialize_ram_ranges)
+
+```bash
+--patch 0xFFFFFFF0073B6464:0xd0ffed68
+--patch 0xFFFFFFF0073B6468:0x52800189
+--patch 0xFFFFFFF0073B646C:0xB9011909
+--patch 0xFFFFFFF0073B6470:0xf0ffede8
+--patch 0xFFFFFFF0073B6474:0xD2B00009
+--patch 0xFFFFFFF0073B6478:0xF9009909
+--patch 0xFFFFFFF0073B647C:0xD2B0000A
+--patch 0xFFFFFFF0073B6480:0xF2C0002A
+--patch 0xFFFFFFF0073B6484:0xF900010A
+--patch 0xFFFFFFF0073B6488:0xd00039e8
+--patch 0xFFFFFFF0073B648C:0x52A00209
+--patch 0xFFFFFFF0073B6490:0xB900C509
+--patch 0xFFFFFFF0073B6494:0x52800029
+--patch 0xFFFFFFF0073B6498:0x39030109
+--patch 0xFFFFFFF0073B649C:0x14000011
+```
+
+### 4. 基础补丁（sweep-std.py COMMON 内置）
+
+```bash
+--shim /tmp/shim-wdt.bin
+--base /tmp/pub-noserial.img
+--nop 0xFFFFFFF00798B4E0:0xFFFFFFF00798B4E4    # NOP _ml_get_boot_cpu_number
+--patch 0xFFFFFFF0073DCFF0:0x52800000          # mov w0, #0
+--patch 0xFFFFFFF0073DCFF4:0xD65F03C0          # ret
+--patch 0xFFFFFFF0073CC418:0xD65F03C0          # ret
+--nop 0xFFFFFFF00798B6CC:0xFFFFFFF00798B7DC    # NOP 硬件初始化块(0x110字节)
+--nop 0xFFFFFFF007962418:0xFFFFFFF00796241C    # NOP kprintf
+--sentinel 0
+--timeout 90
+```
+
+注意：sweep-std.py 的 COMMON 里还有 ret→b (`--patch 0x7962438:0x14007766` / `--patch 0x796256C:0x14007719`)，
+**需要在 EXTRA_PATCHES 中覆盖为 ret**，否则 `_machine_startup` 不可达。
+
+## 关键地址
+
+| 符号 | 地址 | 说明 |
+|------|------|------|
+| `_arm_init` | 0xFFFFFFF00798AE9C | 内核主初始化入口 |
+| `_kernel_startup_bootstrap` | 0xFFFFFFF007962268 | 尾调 `_kernel_startup_initialize_upto(3)` |
+| `_kernel_startup_initialize_upto` | 0xFFFFFFF007962324 | 初始化调度循环 |
+| `_vm_page_bootstrap` | 0xFFFFFFF00797FA70 | 内存子系统 |
+| `_pmap_steal_memory_internal` | 0xFFFFFFF0073790C0 | 页表建立循环 |
+| `_pmap_enter` | 0xFFFFFFF0073B4DF0 | 单页映射 |
+| `_pmap_startup` | 0xFFFFFFF0073788F0 | pmap 初始化 |
+| `_arm_vm_init` | 0xFFFFFFF0073D0968 | 设 gVirtBase/gPhysBase |
+| `gVirtBase` | 0xFFFFFFF007164110 | VA 基址 |
+| `gPhysBase` | 0xFFFFFFF007164100 | PA 基址 |
+| `PAGE_SHIFT_CONST` | 0xFFFFFFF007164118 | 4K=12 |
+| `_const_boot_args` | 0xFFFFFFF007163850 | boot_args 副本 |
+| `_memcpy` | 0xFFFFFFF0079EA330 | |
+| `_machine_startup` | 0xFFFFFFF0073DC12C | 调 `_machine_conf` + 尾调 `_kernel_bootstrap` |
+| `_machine_conf` | 0xFFFFFFF0073DBEC0 | CPU 拓扑配置（疑似 crash） |
+| `_kernel_bootstrap` | 0xFFFFFFF0072A897C | 内核引导主函数 |
+
+## boot_args 结构
+
+| 偏移 | 字段 |
+|------|------|
+| +0x00 | Revision |
+| +0x08 | VirtualBase |
+| +0x10 | PhysicalBase |
+| +0x18 | MemorySize |
+| +0x2D0 | (被 _start_first_cpu 读取) |
+
+## 已验证到达的里程碑
+
+| 地址 | 标签 | 时间 |
+|------|------|------|
+| 0x7379280 | loop_exit (pmap_enter 返回 0) | 33.2s |
+| 0x798B57C | after_startup_bootstrap | 34.0s |
+| 0x798B68C | after_arm_vm_init | 34.5s |
+| 0x798B6B4 | after_init_upto4 | 33.5s |
+| 0x798B7E4 | after_idle_init | 34.6s |
+| 0x798B814 | after_cpu_timebase | 33.9s |
+| 0x798B8A0 | after_early_random | 34.3s |
+| 0x798B8BC | machine_startup_call | 34.6s |
+| 0x73DC12C | machine_startup_entry | 34.4s |
+
+## 当前问题
+
+`_machine_conf` (0x73DBEC0) 疑似 crash——探针"无时间线"。
+`_machine_startup` 在 0x73DC12C 可达，但 0x73DC134 (`bl _machine_conf`) 后无输出。
+下一步：二分定位 `_machine_conf` 内部 crash 点。

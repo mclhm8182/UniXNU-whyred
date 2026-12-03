@@ -1,0 +1,30 @@
+# 构建产物
+uefi-whyred/Build/
+firmware-image/*
+!firmware-image/BootShim4-成功版.S
+*.img
+*.img.sha256
+# 大二进制（img/macho）走 GitHub Release，git 只留校验和与小文件
+!release-artifacts/*.sha256
+
+# 临时文件
+/tmp/
+*.tmp
+*.bak
+*.o
+*.elf
+*.part
+
+# 大二进制
+*.macho
+*.bin
+*.zip
+*.bin.bak
+
+# 系统
+.DS_Store
+__pycache__/
+*.pyc
+
+# 例外（必须在 *.bin 之后）
+!release-artifacts/kernel-fix1-20261203/shim-wdt.bin

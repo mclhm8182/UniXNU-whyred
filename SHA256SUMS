@@ -1,0 +1,13 @@
+# SHA256 校验和（2026-12-03 上传清单）
+# 大二进制（img / macho）托管在 GitHub Release `workspace-20261203`，
+# 本文件随 git 分支保存，用于下载后校验。
+
+d1b3400a33296acc1bddd31b16e1698c4a93046f30e5669eefede4e72b0dec65  firmware-image/v5.img
+2fa34c01afc39f187296c18823770ce52a8837c18b726b5c7c734e9148420d68  firmware-image/unixnu-boot-OK-序言版.img
+47fdaabd2a28e92cfdeb9f44d08c5d9de18147d66f69555300740b18169c1386  firmware-image/evolutionx-boot.img
+813c976cb28978a74b32a1f3932a7a557ee01d868c45f3f9b7eea58af7c3eb24  release-artifacts/whyred-milestone-20261203.img
+108f2e282479d425bb9a35cbb769b00bd86d704ce4ee2a3a105d8b21049d0f14  release-artifacts/whyred-stage2-20261202.img
+3ae4cf68487fdb0098821ce882c1d2cea4defb80cce68c19abae1a3ea0250dee  release-artifacts/whyred-stage3-20261202.img
+351197bb7aebb5b87e74fc46ffea2174409f51ec4674dc68932ea10b7d234472  release-artifacts/kernel-fix1-20261203/kernel-fix1.macho
+ec7d90c37babba1450b3b57d8504b5a7c5131024e7a8bfdda4f5a20fcbeb109f  release-artifacts/kernel-fix1-20261203/shim-wdt.bin
+aca8a90da16be6988beae35083e7c55a36fb21e6607ef7ffd06fe6131d2f9711  firmware-image/BootShim4-成功版.S
