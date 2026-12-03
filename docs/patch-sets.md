@@ -151,6 +151,28 @@
 
 ## 当前问题
 
-`_machine_conf` (0x73DBEC0) 疑似 crash——探针"无时间线"。
-`_machine_startup` 在 0x73DC12C 可达，但 0x73DC134 (`bl _machine_conf`) 后无输出。
-下一步：二分定位 `_machine_conf` 内部 crash 点。
+~~`_machine_conf` (0x73DBEC0) 疑似 crash~~ **已排除（2026-12-03 13:00 实测）**：
+- `_ml_get_topology_info` (0x73DC244) 只有 `adrp+add+ret` 三条指令，返回静态指针 0xFFFFFFF0071753C0，不可能崩
+- 探针 0x73DBEE8（`bl _ml_get_topology_info` 返回后）命中 +33.46s
+- 探针 0x72A897C（`_kernel_bootstrap` 入口）命中 +34.92s —— **`_machine_conf` 完整走完**
+
+**新卡点：`_vm_page_bootstrap` (0x797FA70) 前半段或 `_kernel_startup_initialize_upto(5)`。**（13:00-13:16 二分）
+
+已排除（同一 ret 配置、kernel-fix1 基底）：
+- `_machine_conf` 全函数 ✅（含 `_ml_get_topology_info` = 3 指令静态指针函数）
+- `_kernel_bootstrap` 入口 ✅（34.92s）、`printf`+`scale_setup` ✅（33.87s）
+- ❌ 0x72A89EC（vm_mem_bootstrap 返回后）WDT 72.81s
+- ❌ 0x7973140（vm_page_bootstrap 返回后）WDT 72.90s
+- ❌ 0x79801D4（vm_page_bootstrap 内 initialize_upto(5) 返回后）WDT 73.36s
+
+崩溃窗口 = `vm_page_bootstrap` 0x797FA70 ～ 0x79801D4：
+`lck_mtx_init×3` → 内联段（~0x4E4，疑内存块迭代）→ `PE_parse_boot_argn×5` → `initialize_upto(5)`。
+`vm_page_bootstrap` 调用序列（全）：lck_mtx_init×3 → PE_parse_boot_argn×5 → init_upto(5)@0x79801CC →
+pmap_free_pages 循环 → printf → pmap_steal_memory_internal×2 → lck_spin_init → pmap_startup → … → ret。
+
+⚠️ 今早"loop_exit (pmap_enter 返回 0) 0x7379280"里程碑可能是 ret→b 错误配置的越轨执行流
+（ret→b 强制 initialize_upto 返回到 0x79801D0 = vm_page_bootstrap 中部），
+**不能**当作 ret 配置下 vm_page_bootstrap 内部可达的证据。
+
+探针方法：`probe-round.py --at VA:12` + sweep-std COMMON + EXTRA_PATCHES 覆盖 ret→b 为 ret。
+命中 ≈ 33-35s；WDT hang ≈ 73s；`--sentinel 0`。
