@@ -273,3 +273,135 @@ PMIC GPIO7，不是 TLMM GPIO7——早期代码注释注错了，这是历史"�
 **诊断设计教训**：合成按键暗号的计时应从"菜单显示"起算而非驱动加载，否则观察窗口对不上。
 
 **下一步**：回内核主线（调度入队最后一环 → 进 iOS）。
+
+## 2026-12-03 17:36-17:56 · 接手 agent 续战（第 47 轮）
+
+**交接恢复**：cave2.bin 被 17:20 /tmp 清理误删，已从权威内核 kernel-fix1.macho 的
+stage3 洞穴区（0xFFFFFFF0073D85C0 = __start+0x138，probe-site.py 佐证 ticks 在 cave+0x40）
+**逐字节恢复**（SHA c30a78dc…，release-artifacts/kernel-fix1-20261203/cave2.bin 留档）；
+pub_rd_noserial.img 同步摆回 /private/tmp/（probe-round.py 硬编码路径）。
+洞穴指令布局（还原备忘）：movz x0 遗留 / mrs cntvct / ldr x2,[pc+0x38]→+0x40 字面量 /
+add deadline / isb+mrs+cmp+b.lo(-3) 循环 / PSCI 复位尾。
+
+**第 47 轮 enq_after_call**：探针 0x7299064（blr x22 返回点）N=12 → **命中 34.52s** ✅
+= 入队调用（blr x22 = `_sched_choose_node`）**完整返回**，不挂。
+
+**调用身份鉴定**（ops 表 x26=0xFFFFFFF00715BAD8 静态读出）：
+- x24 = [x26+0x48] = `_sched_compute_timeshare_priority`（0x72904D0）
+- x22 = [x26+0x50] = `_sched_choose_node`（0x729FA10）
+- 钩子：[x26+0xa8] `_can_update_priority`、[x26+0xb0] `_update_priority`
+- 循环 = **4 迭代重试**（0x7299024 起）：每迭代 `blr x24 → _choose_starting_pset
+  (0x729FA1C) → _lck_ticket_lock (0x7283324) → blr x22`；返回非零 → 0x7299128
+  成功出口（`_lck_ticket_assert_owned` + task last-bucket 标记）；返回 0 → 重试；
+  第 4 迭代仍 0 → 0x7299A80 兜底。0x7299064 的 cbnz 语义 = 返回值非零即入队成功。
+
+**第 48 轮 enq_branch（双探针判分支）**：0x7299128:12（成功出口）+ 0x7299068:24（迭代 2）
+→ **命中 33.68s（12s 档）= 成功出口** ✅ —— **线程入队成功，入队环节闭环**。
+调度入队刀口（HANDOFF"当前刀口"）正式攻克。下一站：thread_setrun 尾段 → 调度交接
+（上下文切换/首个调度周期）。
+
+## 2026-12-03 17:56-18:20 · 入队尾段二分（第 49-55 轮）
+
+**结构鉴定**：thread_setrun 4 迭代循环走完后进 0x7299128 成功出口（x0=sched_choose_node
+返回的 node）→ 出口块（assert_owned/get_threadtask/task 标记）→ 按 th_sched_pri 分流：
+≥0x61 走 RT 尾段、<0x61 走普通尾段（0x729929c）→ **0x72999F8**（解锁后汇合，lck_ticket_unlock
+@0x72999F4）→ [x19+0x320]==0 时**尾调 `br x2` = _sched_check_spill**（0x7299A78），否则 ret
+（0x7299A34）。ops 表其余钩子：[x26+0x80]=_priority_is_urgent、[x26+0x108]=_sched_rtlocal_runq、
+[x26+0x60]=**_sched_clutch_processor_enqueue**（0x72960E4，真·入队本体）。
+
+**二分链**（全部 kernel-fix1 + 补丁 #5 + COMMON 配置）：
+| 轮 | 探针 | 读数 | 结论 |
+|---|---|---|---|
+| 49 | 0x72999F8 | 74.06s WDT | 出口块/插入尾段有挂点 |
+| 50 | 0x729929C:12 + 0x7299190:24 | 33.68s（12s 档）| 出口块 ✅，走**普通路径**（pri 0x5F 吻合）|
+| 51 | 0x7299374 | 72.79s WDT | 挂在 priority_is_urgent 或 processor_enqueue |
+| 52 | 0x7296170 | 33.84s | 锁断言 ✅、sched_clutch_for_thread ✅ |
+| 53 | 0x729619C | 33.94s | 表查找+队列头断言 ✅（[x20+0x10] 健康）|
+| 54 | 0x72961C8 | 34.46s | **priority_queue_insert(stable_max) ✅ 返回** |
+| 55 | 0x7296238 | 进行中 | 第二插入(sched_max)/TAILQ/互斥循环窗口 |
+
+**processor_enqueue 内部调用身份**：A=_lck_ticket_assert_owned（真断言，TPIDR_EL1+0x550 vs
+锁+0xc 属主）、B=_sched_clutch_for_thread、C=_mach_absolute_time（无害）、
+D=priority_queue_insert(stable_max)@0x783BF20（薄壳，真活在 merge_pair@0x783CD2C，**无循环**=
+只可能 fault 不可能活锁）、D2=priority_queue_insert(sched_max)@0x783B180。
+插入后记账：TAILQ 手术（0x7296204-234，x20+0x48/0x50 链表头，**未初始化零则 ldr x9,[x8] 空指针
+fault**）+ ldxrh/stxrh 互斥重试循环（0x7296250-5C）+ assert_owned。
+
+**病根推断**：cpu_count=0 病根的下游——runq 优先级槽位（umaddl 表项）部分字段健康（+0x10
+过断言）但插入后的槽位链表头/队列头疑未初始化（零 ≠ 空链表自环）。等第 55 轮定位后做
+外科修复（洞穴写初始化），或回根治 cpu_count 实验。
+
+**第 55 轮补记**：0x7296238 → **73s WDT**，挂点锁定在第二插入(sched_max)/TAILQ 手术窗口。
+
+## 2026-12-03 18:20-18:30 · 病灶实锤 + TAILQ 修复（第 56-57 轮）
+
+**第 56 轮 enq2_ret**：探针 0x7296204:12（第二个 priority_queue_insert 返回点）→
+**命中 +34.51s** ✅ = D2 返回。挂点收窄至 **0x7296204-234 TAILQ 手术段**。
+
+**病灶实锤**：runq 优先级槽位 x20 的 TAILQ 头（+0x48=head.next / +0x50=tail）**零初始化**，
+缺空链表自环不变量（head.next 应 = tail = &head）。0x729620C `ldr x9,[x8]`（x8=0）→
+空指针 fault → panic → WDT。与 cpu_count=0 病根链（结构体尺寸溢出→部分字段垃圾/零）吻合。
+
+**修复洞穴（条件初始化，多线程安全）**：站点 0x7296204 改 `b cave`（0x1404F807），
+cave @ 0xFFFFFFF0073D4220：
+```
+00: add x0, x20, #0x48     ; 补回原指令
+04: ldr x9, [x20, #0x50]   ; 读 tail
+08: cbnz x9, +8            ; 非零=已初始化/已有链表项 → 跳过（不冲掉线程 A 的链表）
+0c: str x0, [x20, #0x48]   ; head.next = &head
+10: str x0, [x20, #0x50]   ; tail = &head
+14: b 0x7296208            ; 回原流程
+```
+离线编码对拍内核 ground truth 全过（add 0x91012280 / ldr 0xF9402A89 / str 0xF9002A80 逐位一致）。
+
+**第 57 轮 tailq_fix**：修复洞穴 + 验证探针 0x7296238:12（TAILQ 手术后汇合点）→
+**命中 +34.93s** ✅✅ = **TAILQ 修复生效**，执行流穿过原死点到达术后汇合。
+自环不变量成立，插入链表手术可走通。零初始化病灶正式闭环。
+
+**下一站**：互斥循环（0x7296250 ldxrh/stxrh）→ assert_owned 出 → processor_enqueue 返回 →
+thread_setrun 尾段 → **里程碑探针 0x72A0F5C（_sched_init_thread 入口 = 调度交接铁证）**。
+
+---
+
+## 晚班续战补记（2026-12-03 20:00-21:50，接手 agent，R79-126）
+
+### 重大插曲（R79-95 作废区）
+1. **fix①② 洞穴体从 kernel-fix1.macho 丢失**（全零）。`--patch` 只写跳进洞穴的 `b`，洞穴体需预先落盘。表现：R79 入口 HIT 之后 R80-95 全线 WDT，连旧攻克点 0x72963BC 也瞎。已补写校准：
+   - fix① cave `0x73D4220`: `91012280/f9402a89/b5000069/f9002680/f9002a80/17fb07f5` → 回 0x7296208
+   - fix② cave `0x73D4270`: `B40000D8/F9401B08/B5000048/F9001F16/91000508/F9001B08/17FB0801` → 回 0x729628C
+2. **探针 ramdisk `timeout=3` 会挂菜单**：幽灵键停倒计时 → 内核永不启动 → WDT。**探针必须 timeout=0**。想看倒计时用 `whyred-auto-boot-20261203.img`（timeout=10），或重编 UEFI 加按键缓冲清空。
+
+### highest_remove 主线（R96-126 有效）
+- R96 六修健康检查 0x72963BC ✅
+- R97 强制入口 0x7296E80 ✅（0x7296088:0x14000010）
+- R98-99 断言/位图扫描 ✅
+- R100 空出口 WDT = **位图非空**
+- R102-104 bit0 特殊路径 → x21=x20+0x70 数组基址 ✅
+- **R107 0x72972D8 挑出线程 ✅**
+- R108-113 卡在 `_sched_clutch_thread_remove` TAILQ unlink
+  - 病灶：TAILQ 一致性检查失败（R118 0x72976EC 命中），tqe_next 链表是坏的
+
+### 新增修复（⑦⑧⑨）
+```
+# fix⑧ 跳过坏 TAILQ unlink（R120 验证清 elm，R125 返回 ✅）
+0x729745C: 0x14000006  (b 0x7297474)
+
+# fix⑨ 空 x24 跳过记账（洞穴 0x73D42C0，R125 验证）
+0x72974B0: 0x1404F384  (b cave)
+cave: B40000B8 / F9401B08 / F1000508 / DA9F12A9 / A9032708 / 17FB0C7B
+#   cbz x24,skip ; ldr x8,[x24,#0x30] ; subs ; csinv ; stp ; b 0x72974C0
+
+# fix⑦b（备用，双路摘除洞穴，已被 fix⑧ 取代但保留在 0x73D42C0 时已覆盖）
+```
+
+### 里程碑
+- **R125** `highest_remove` 返回线程（0x72972EC +34.13s）
+- **R126** 进入 `thread_invoke`（0x729CCC4 +34.05s）← 当前刀口
+
+### 下一步
+`thread_invoke`（0x729CCC4）体内二分 → `machine_switch_context`（0x73E0EA8）→ **里程碑 0x72A0F5C**（_sched_init_thread 入口 = 调度交接铁证）
+
+### 工具纪律
+- 每轮探针命令模板见 HANDOFF 第三节；六修+⑧⑨ 的 `--patch` 全量在 R126 命令里
+- `/private/tmp/*.img` 每 20 轮清理一次（磁盘 100% 满两次）
+- kernel-fix1.macho SHA 随洞穴写入变化，权威副本在 `release-artifacts/kernel-fix1-20261203/`

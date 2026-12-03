@@ -30,4 +30,5 @@
 ## 2026-12-03 下午（侧线+交接）
 - 稳定版 Release `auto-boot-20261203`：菜单10s自动进内核/Logo/音量下+电源；vol_up 挂起（=PM660L GPIO7，只读穷尽无信号，写入需 write_ee 属主预检——两次盲写翻车的教训）
 - 倒计时曾被合成诊断按键打断（任意键停倒计时）；dsc 只编译、FDF 才打包；fat16 只能同尺寸原地改
-- 交接入口：根目录 HANDOFF.md。内核刀口=thread_setrun 入队循环 0x7299064 待判定
+- 交接入口：根目录 HANDOFF.md。
+- 2026-12-03 晚：入队循环/插入尾段全通（47-56 轮），病灶=runq 槽位 TAILQ 头零初始化缺自环，第 57 轮条件初始化洞穴修复验证 ✅。当前刀口=0x7296250 互斥循环→processor_enqueue 返回；里程碑探针 0x72A0F5C（_sched_init_thread=调度交接铁证）。二分链见 docs/patch-sets.md。
