@@ -196,3 +196,28 @@ pmap_free_pages 循环 → printf → pmap_steal_memory_internal×2 → lck_spin
 
 探针方法：`probe-round.py --at VA:12` + sweep-std COMMON + EXTRA_PATCHES 覆盖 ret→b 为 ret。
 命中 ≈ 33-35s；WDT hang ≈ 73s；`--sentinel 0`。
+
+## 2026-12-03 下午战报（13:00-14:30，42 轮）
+
+**里程碑 img**：`release-artifacts/whyred-milestone-thread-20261203.img`（SHA f3367b12…）
+= kernel-fix1 + 补丁 #5 + 当前 FD。状态：kernel_bootstrap 全通到 load_context、首线程
+`_kernel_bootstrap_thread` 已实际执行（34.54s 探针命中）。
+
+**病根链（实锤）**：DT /cpus 解析坏 → 拓扑结构 `[0x71753C4]=cpu_count` 静态为 0 →
+cpu_data 尺寸溢出（补丁 #5 旁路）→ 调度器 `choose_starting_pset`/runq 循环拿不到有效 pset。
+今天 7 个卡点全是这一根的连锁。
+
+**根治实验记录**：`--patch 0x71753C4:0x8`（cpu_count=8）+ 撤旁路 → 连 init_upto(5) 都过不去
+（73.47s）——cpu_data 真实分配段（steal/bzero）还有雷（疑 steal 池不足返回 NULL）。
+备用方向：count=8+保留旁路（只修调度器视角）/ 缩小分配尺寸 / 修 ADT 让 ml_parse_cpu_topology 真填值。
+
+**唤醒链剥点记录**（全部在补丁 #5 配置下验证）：
+sched_startup 不返回 → kernel_thread_start_priority 不返回 → thread_start/clear_wait ✅ →
+thread_go ✅ → thread_unblock 全过 ✅（尾部 0x7298D14 有个原始内核自带的 NOP，疑 UniXNU 移植补丁）
+→ thread_setrun 入口/钩子/sfi ✅ → 卡在公共入队尾段（choose_starting_pset + lck_ticket_lock 循环）。
+
+**⚠️ 用户实测校正（14:26）**：当前版本屏幕只有 XNU 菜单，**Apple Logo 没有出现、按键无响应**。
+历史：12-03 凌晨 stage3 适配过 logo（按键一直没适配），后来清理时文件版本搞混把菜单搞坏、
+修复菜单后 logo 表现需重新核实（RELEASE_NOTES4 声称有 logo，以真机为准）。下一步：恢复 logo + 适配按键，
+**严禁破坏现有菜单**（先备份 FD 再动）。logo 代码在 BootGraphicsLib / AppleLogo.h；
+按键参考 Platforms/Samsung/*/KeypadDeviceLib 模式做 whyred 版。
